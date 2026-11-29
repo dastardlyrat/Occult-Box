@@ -1,5 +1,9 @@
 # Occult Box
 
+[![ReShade FX shader source](https://img.shields.io/badge/ReShade-FX-2563eb)](#requirements)
+[![Catalog: 36 effects](https://img.shields.io/badge/catalog-36%20effects-5b21b6)](#complete-effect-catalog)
+[![Validation: target setup required](https://img.shields.io/badge/validation-target%20setup%20required-475569)](#validation-and-contribution)
+
 Occult Box is a ReShade FX collection for image correction, stylized lighting,
 depth diagnostics, screen-space shading, sampling experiments, and artistic
 post-processing. The current tree contains **36 effects** organized into five
@@ -15,6 +19,28 @@ visual checks in the ReShade environment where it will be used.
   <br>
   <sub><strong>Left:</strong> no effects — supplied Image 2 &nbsp;|&nbsp; <strong>Right:</strong> effects enabled — supplied Image 1</sub>
 </p>
+
+## Start with the image
+
+The split above shows the difference between the supplied no-effects and effects-enabled captures. Use it to decide what you want to change, not as a recipe for an exact preset or effect order.
+
+```mermaid
+flowchart TD
+  A["Compare the untouched and treated captures"]
+  B["Inspect the input: color, edges, or depth"]
+  C["Choose one effect for the change you want"]
+  D["Compare enabled and disabled in your ReShade setup"]
+  A --> B --> C --> D
+```
+
+| What you want to do | Where to start |
+| --- | --- |
+| See what different treatments look like | [Visual comparison](#visual-comparison) |
+| Diagnose depth before trying a depth-based effect | [Depth Oracle](#depth-oracle) |
+| Pick one technique for a specific image problem | [Choosing an effect](#choosing-an-effect) |
+| Run a controlled comparison in your setup | [Recommended first run](#recommended-first-run) |
+
+This is a testing route, not a shader pass order. Start with a stable view and one effect. For depth-dependent techniques, inspect the depth input first; check compile and visual behavior in the target ReShade environment before stacking more effects.
 
 ## Contents
 
