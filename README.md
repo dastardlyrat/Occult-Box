@@ -26,21 +26,36 @@ The split above shows the difference between the supplied no-effects and effects
 
 ```mermaid
 flowchart TD
-  A["Compare the untouched and treated captures"]
-  B["Inspect the input: color, edges, or depth"]
-  C["Choose one effect for the change you want"]
-  D["Compare enabled and disabled in your ReShade setup"]
-  A --> B --> C --> D
+  A["Set a stable scene and capture the untreated baseline"]
+  Q{"What are you trying to change?"}
+  C["Color or edges: start with one image-space effect"]
+  D["Depth, light or reflection: inspect Depth Oracle"]
+  V{"Is the depth input usable?"}
+  H["Correct the depth setup before tuning"]
+  T["Toggle one effect and compare against the baseline"]
+  R{"Does it help without new artifacts?"}
+  N["Retain the result or test the next effect separately"]
+  A --> Q
+  Q -->|"tone, fringing or shimmer"| C
+  Q -->|"depth-dependent treatment"| D
+  D --> V
+  V -->|"no"| H
+  H -.-> D
+  V -->|"yes"| T
+  C --> T
+  T --> R
+  R -->|"yes"| N
+  R -.->|"no: isolate or retune"| T
 ```
 
 | What you want to do | Where to start |
 | --- | --- |
 | See what different treatments look like | [Visual comparison](#visual-comparison) |
 | Diagnose depth before trying a depth-based effect | [Depth Oracle](#depth-oracle) |
-| Pick one technique for a specific image problem | [Choosing an effect](#choosing-an-effect) |
+| Pick one technique for an image problem | [Choosing an effect](#choosing-an-effect) |
 | Run a controlled comparison in your setup | [Recommended first run](#recommended-first-run) |
 
-This is a testing route, not a shader pass order. Start with a stable view and one effect. For depth-dependent techniques, inspect the depth input first; check compile and visual behavior in the target ReShade environment before stacking more effects.
+For tone or edge cleanup, start with a single image-space technique. For a depth-dependent treatment, inspect the depth, normals and confidence views before tuning. If depth is invalid, repair the setup and rerun the diagnostic. Compare one technique at a time against the same untreated scene. If a treatment adds artifacts, isolate or retune it before stacking effects. This is a diagnostic route, not a prescribed pass order; compile and visually check the technique in the target ReShade setup.
 
 ## Contents
 
