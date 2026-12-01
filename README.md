@@ -1,5 +1,9 @@
 # Occult Box
 
+[![ReShade FX shader source](https://img.shields.io/badge/ReShade-FX-2563eb)](#requirements)
+[![Catalog: 36 effects](https://img.shields.io/badge/catalog-36%20effects-5b21b6)](#complete-effect-catalog)
+[![Validation: target setup required](https://img.shields.io/badge/validation-target%20setup%20required-475569)](#validation-and-contribution)
+
 Occult Box is a ReShade FX collection for image correction, stylized lighting,
 depth diagnostics, screen-space shading, sampling experiments, and artistic
 post-processing. The current tree contains **36 effects** organized into five
@@ -15,6 +19,43 @@ visual checks in the ReShade environment where it will be used.
   <br>
   <sub><strong>Left:</strong> no effects — supplied Image 2 &nbsp;|&nbsp; <strong>Right:</strong> effects enabled — supplied Image 1</sub>
 </p>
+
+## Start with the image
+
+The split above shows the difference between the supplied no-effects and effects-enabled captures. Use it to decide what you want to change, not as a recipe for an exact preset or effect order.
+
+```mermaid
+flowchart TD
+  A["Set a stable scene and capture the untreated baseline"]
+  Q{"What are you trying to change?"}
+  C["Color or edges: start with one image-space effect"]
+  D["Depth, light or reflection: inspect Depth Oracle"]
+  V{"Is the depth input usable?"}
+  H["Correct the depth setup before tuning"]
+  T["Toggle one effect and compare against the baseline"]
+  R{"Does it help without new artifacts?"}
+  N["Retain the result or test the next effect separately"]
+  A --> Q
+  Q -->|"tone, fringing or shimmer"| C
+  Q -->|"depth-dependent treatment"| D
+  D --> V
+  V -->|"no"| H
+  H -.-> D
+  V -->|"yes"| T
+  C --> T
+  T --> R
+  R -->|"yes"| N
+  R -.->|"no: isolate or retune"| T
+```
+
+| What you want to do | Where to start |
+| --- | --- |
+| See what different treatments look like | [Visual comparison](#visual-comparison) |
+| Diagnose depth before trying a depth-based effect | [Depth Oracle](#depth-oracle) |
+| Pick one technique for an image problem | [Choosing an effect](#choosing-an-effect) |
+| Run a controlled comparison in your setup | [Recommended first run](#recommended-first-run) |
+
+For tone or edge cleanup, start with a single image-space technique. For a depth-dependent treatment, inspect the depth, normals and confidence views before tuning. If depth is invalid, repair the setup and rerun the diagnostic. Compare one technique at a time against the same untreated scene. If a treatment adds artifacts, isolate or retune it before stacking effects. This is a diagnostic route, not a prescribed pass order; compile and visually check the technique in the target ReShade setup.
 
 ## Contents
 
