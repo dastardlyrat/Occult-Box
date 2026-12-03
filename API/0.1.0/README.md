@@ -25,7 +25,7 @@ present in the Occult Box ReShade FX source. It documents two surfaces:
 - [Source manifest](MANIFEST.json) — source baseline, counts, file hashes, and
   validation boundary.
 - [`VERSION`](VERSION) — the directory's literal API version marker.
-- [How to: three tiny shaders](#how-to-three-tiny-shaders) — copyable ReShade FX examples.
+- [How to: example shaders](#how-to-example-shaders) — copyable ReShade FX examples.
 
 ## Architecture
 
@@ -112,7 +112,9 @@ For preset authors, use the technique and uniform spellings recorded in
 existing family umbrella header. Direct inclusion of internal headers couples
 the consumer to the current implementation layout.
 
-## How to: three tiny shaders
+<a name="how-to-three-tiny-shaders"></a>
+
+## How to: example shaders
 
 These are teaching prototypes. Each example has one full-screen pass and one
 adjustable control. Copy each block into a separate `.fx` file with the filename
@@ -233,9 +235,71 @@ technique OB_LoopSafeTiles
 }
 ```
 
-**Checked:** Include expansion, entry-point references, and scalar math.
-ReShade FX compilation and visual behavior in a target application have not
-been verified. These snippets are not counted in the generated effect inventory.
+### 4. Color Beacon: `OB_04_ColorBeacon.fx`
+
+Use the color swatch to keep matching hues vivid while muting the rest of the
+frame. Try the default amber on a scene with colored switches or markers, then
+widen **Hue width** if nearby shades are missed. A gray swatch bypasses the effect.
+
+The shader compares hue after subtracting weighted RGB brightness. It suppresses
+weak color signals so near-neutral pixels do not become false matches. It needs
+no depth input or extra render pass. A HUD already in the sampled frame is also
+affected; this shader does not distinguish UI from scene objects.
+
+```hlsl
+#include "ReShade.fxh"
+
+uniform float3 OB_BeaconColor <
+    ui_type = "color";
+    ui_label = "Beacon color";
+> = float3(1.0, 0.60, 0.12);
+
+uniform float OB_BeaconWidth <
+    ui_type = "slider";
+    ui_label = "Hue width";
+    ui_min = 5.0; ui_max = 75.0; ui_step = 1.0;
+> = 25.0;
+
+float4 OB_ColorBeaconPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    float4 scene = tex2D(ReShade::BackBuffer, uv);
+    const float3 weights = float3(0.2126, 0.7152, 0.0722);
+    float luma = dot(scene.rgb, weights);
+    float grayKey = dot(OB_BeaconColor, weights);
+    float3 chroma = scene.rgb - float3(luma, luma, luma);
+    float3 key = OB_BeaconColor - float3(grayKey, grayKey, grayKey);
+    float keyLength = length(key);
+
+    // A gray swatch has no hue. Leave the picture alone.
+    if (keyLength < 0.02)
+        return scene;
+
+    float chromaLength = length(chroma);
+    float alignment = dot(chroma, key) /
+        (max(chromaLength, 0.0001) * keyLength);
+    float angle = radians(OB_BeaconWidth);
+    float hueMatch = smoothstep(cos(angle), cos(angle * 0.5), alignment);
+
+    // Don't promote tiny color differences in near-neutral pixels.
+    float keepColor = hueMatch * smoothstep(0.025, 0.10, chromaLength);
+    float3 muted = lerp(scene.rgb, float3(luma, luma, luma), 0.82);
+    return float4(lerp(muted, scene.rgb, keepColor), scene.a);
+}
+
+technique OB_ColorBeacon
+{
+    pass
+    {
+        VertexShader = PostProcessVS;
+        PixelShader = OB_ColorBeaconPS;
+    }
+}
+```
+
+**Checked:** Include expansion, entry-point references, and scalar math for the
+first three examples. Color Beacon was checked for hue selection and weighted
+brightness in scalar arithmetic. ReShade FX compilation and in-game visuals
+remain unverified. These snippets are not counted in the generated inventory.
 
 ## Diagnostics and failure behavior
 
