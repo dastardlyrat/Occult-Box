@@ -316,6 +316,8 @@ ReShade or visually tested.
 
 ### 5. Prism Wake: `OB_PrismWake.fx`
 
+**[Jump to the full Prism Wake code](#full-prism-wake-shader-code)**
+
 Prism Wake is a four-pass experiment in hue-selective screen-space bounce.
 It can carry amber from a visible sign onto a nearby wall while leaving blue
 donors out of the bounce. Hue filtering happens before the two ray providers'
@@ -341,8 +343,7 @@ two-direction budget for the first test.
 | Occult Box | `MIXSR_FloatModNoWarn` wraps hue differences and compass headings; `MIXSR_IntModNoWarn` wraps direction indices; `MIXSR_SafePowNonNegative` shapes donor intensity; `MIXSR_Float3ModNoWarn` drives the evidence colors. |
 | Lunar-Flower | Twin Lanterns builds per-provider transport evidence, reconstructs it across and down using surface agreement, then bounds the light added per channel. |
 
-<details>
-<summary>Show the complete Prism Wake shader</summary>
+#### Full Prism Wake shader code
 
 ```hlsl
 // Prism Wake: hue-selective screen-space bounce, research prototype.
@@ -556,8 +557,6 @@ technique OB_PrismWake
     pass Composite { VertexShader = PostProcessVS; PixelShader = PW_CompositePS; }
 }
 ```
-
-</details>
 
 **Checked:** The ReShade FX compiler front end accepted all four passes and
 emitted HLSL using the two pinned include sets. Scalar checks covered hue
