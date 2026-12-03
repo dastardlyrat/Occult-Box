@@ -25,6 +25,7 @@ present in the Occult Box ReShade FX source. It documents two surfaces:
 - [Source manifest](MANIFEST.json) — source baseline, counts, file hashes, and
   validation boundary.
 - [`VERSION`](VERSION) — the directory's literal API version marker.
+- [How to: three tiny shaders](#how-to-three-tiny-shaders) — copyable ReShade FX examples.
 
 ## Architecture
 
@@ -110,6 +111,131 @@ For preset authors, use the technique and uniform spellings recorded in
 [EFFECTS.md](EFFECTS.md). For shader authors, prefer the family effect or an
 existing family umbrella header. Direct inclusion of internal headers couples
 the consumer to the current implementation layout.
+
+## How to: three tiny shaders
+
+These are teaching prototypes. Each example has one full-screen pass and one
+adjustable control. Copy each block into a separate `.fx` file with the filename
+shown. Put the files in [`black_wand/effects/`](../../black_wand/effects/),
+keeping the adjacent `black_wand/header/` directory intact. The first two examples
+only need the `ReShade.fxh` supplied by your ReShade installation. The third also
+uses the existing [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh).
+Reload effects, check the compiler log, and enable one `OB_` technique at a time.
+
+### 1. Grayscale slider: `OB_01_Grayscale.fx`
+
+Sample the back buffer and blend toward grayscale. Set strength to **0** for
+the original image or **1** for grayscale. The example operates on sampled RGB;
+it does not perform a color-space conversion.
+
+```hlsl
+// Occult Box teaching example: read color and expose one control.
+#include "ReShade.fxh"
+
+uniform float OB_GrayStrength <
+    ui_type = "slider";
+    ui_label = "Grayscale strength";
+    ui_min = 0.0; ui_max = 1.0; ui_step = 0.05;
+> = 0.5;
+
+float4 OB_GrayscalePS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    float4 scene = tex2D(ReShade::BackBuffer, uv);
+    // Luma-style weights on the sampled RGB, not a color-management transform.
+    float gray = dot(scene.rgb, float3(0.2126, 0.7152, 0.0722));
+    return float4(lerp(scene.rgb, float3(gray, gray, gray), OB_GrayStrength), scene.a);
+}
+
+technique OB_Grayscale
+{
+    pass
+    {
+        VertexShader = PostProcessVS;
+        PixelShader = OB_GrayscalePS;
+    }
+}
+```
+
+### 2. Split-screen depth preview: `OB_02_DepthPreview.fx`
+
+The left half shows the scene; the right half shows linearized depth at its
+original screen coordinates. Look for scene shapes and silhouettes. Lower the
+gain if the depth image clips white. If the image stays flat or misaligned,
+check the selected depth input and its orientation in ReShade or Depth Oracle.
+This is a brightness preview, not a distance measurement or a depth validity test.
+
+```hlsl
+// Occult Box teaching example: inspect the configured ReShade depth input.
+#include "ReShade.fxh"
+
+uniform float OB_DepthGain <
+    ui_type = "slider";
+    ui_label = "Depth display gain";
+    ui_min = 1.0; ui_max = 32.0; ui_step = 0.5;
+> = 8.0;
+
+float4 OB_DepthPreviewPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    // Left shows scene color. Right shows depth sampled at the same screen UV.
+    if (uv.x < 0.5)
+        return tex2D(ReShade::BackBuffer, uv);
+
+    float shown = saturate(ReShade::GetLinearizedDepth(uv) * OB_DepthGain);
+    return float4(shown, shown, shown, 1.0);
+}
+
+technique OB_DepthPreview
+{
+    pass
+    {
+        VertexShader = PostProcessVS;
+        PixelShader = OB_DepthPreviewPS;
+    }
+}
+```
+
+### 3. LoopSafe checkerboard: `OB_03_LoopSafeTiles.fx`
+
+Set tiles per axis to **2**. The top-left and bottom-right tiles should be violet,
+with gold in the other two corners. The helper alternates colors using small,
+nonnegative integer inputs. This example replaces the whole image, needs no depth
+input, and does not assume the helper is a stable contract.
+
+```hlsl
+// Occult Box teaching example: call a family-local draft API helper.
+#include "ReShade.fxh"
+#include "../header/MIXSR_API_LoopSafe.fxh"
+
+uniform int OB_TileCount <
+    ui_type = "slider";
+    ui_label = "Tiles per axis";
+    ui_min = 2; ui_max = 32; ui_step = 1;
+> = 8;
+
+float4 OB_LoopSafeTilesPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    int count = clamp(OB_TileCount, 2, 32);
+    int x = min(count - 1, (int)floor(saturate(uv.x) * count));
+    int y = min(count - 1, (int)floor(saturate(uv.y) * count));
+    int parity = MIXSR_IntModNoWarn(x + y, 2);
+    float3 ink = float3(0.10, 0.07, 0.17);
+    float3 gold = float3(0.91, 0.72, 0.30);
+    return float4(lerp(ink, gold, (float)parity), 1.0);
+}
+
+technique OB_LoopSafeTiles
+{
+    pass
+    {
+        VertexShader = PostProcessVS;
+        PixelShader = OB_LoopSafeTilesPS;
+    }
+}
+```
+
+**Checked:** Include expansion, entry-point references, and scalar math.
+ReShade FX compilation and visual behavior in a target application have not
+been verified. These snippets are not counted in the generated effect inventory.
 
 ## Diagnostics and failure behavior
 
