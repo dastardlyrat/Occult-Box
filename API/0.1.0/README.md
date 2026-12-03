@@ -120,8 +120,8 @@ These are teaching prototypes. Each example has one full-screen pass and one
 adjustable control. Copy each block into a separate `.fx` file with the filename
 shown. Put the files in [`black_wand/effects/`](../../black_wand/effects/),
 keeping the adjacent `black_wand/header/` directory intact. The first two examples
-only need the `ReShade.fxh` supplied by your ReShade installation. The third also
-uses the existing [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh).
+only need the `ReShade.fxh` supplied by your ReShade installation. The last two
+also use the existing [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh).
 Reload effects, check the compiler log, and enable one `OB_` technique at a time.
 
 ### 1. Grayscale slider: `OB_01_Grayscale.fx`
@@ -241,13 +241,15 @@ Use the color swatch to keep matching hues vivid while muting the rest of the
 frame. Try the default amber on a scene with colored switches or markers, then
 widen **Hue width** if nearby shades are missed. A gray swatch bypasses the effect.
 
-The shader compares hue after subtracting weighted RGB brightness. It suppresses
-weak color signals so near-neutral pixels do not become false matches. It needs
-no depth input or extra render pass. A HUD already in the sampled frame is also
-affected; this shader does not distinguish UI from scene objects.
+The shader calls Occult Box's draft `MIXSR_FloatModNoWarn` helper to wrap hue
+differences and select the shortest distance around the color wheel. For example,
+signed hue angles of **179°** and **−179°** are only **2°** apart. Near-neutral
+pixels are not selected. No depth input or extra render pass is needed. A HUD
+already in the sampled frame is affected too.
 
 ```hlsl
 #include "ReShade.fxh"
+#include "../header/MIXSR_API_LoopSafe.fxh"
 
 uniform float3 OB_BeaconColor <
     ui_type = "color";
@@ -259,6 +261,13 @@ uniform float OB_BeaconWidth <
     ui_label = "Hue width";
     ui_min = 5.0; ui_max = 75.0; ui_step = 1.0;
 > = 25.0;
+
+float OB_BeaconHueDegrees(float3 rgb)
+{
+    float x = 2.0 * rgb.r - rgb.g - rgb.b;
+    float y = 1.7320508 * (rgb.g - rgb.b);
+    return degrees(atan2(y, x));
+}
 
 float4 OB_ColorBeaconPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
@@ -275,13 +284,15 @@ float4 OB_ColorBeaconPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
         return scene;
 
     float chromaLength = length(chroma);
-    float alignment = dot(chroma, key) /
-        (max(chromaLength, 0.0001) * keyLength);
-    float angle = radians(OB_BeaconWidth);
-    float hueMatch = smoothstep(cos(angle), cos(angle * 0.5), alignment);
-
-    // Don't promote tiny color differences in near-neutral pixels.
-    float keepColor = hueMatch * smoothstep(0.025, 0.10, chromaLength);
+    float keepColor = 0.0;
+    if (chromaLength > 0.025)
+    {
+        float delta = OB_BeaconHueDegrees(chroma) - OB_BeaconHueDegrees(key);
+        // Wrap to [-180, 180) using Occult Box, then take its magnitude.
+        float distance = abs(MIXSR_FloatModNoWarn(delta + 180.0, 360.0) - 180.0);
+        float hueMatch = 1.0 - smoothstep(OB_BeaconWidth * 0.5, OB_BeaconWidth, distance);
+        keepColor = hueMatch * smoothstep(0.025, 0.10, chromaLength);
+    }
     float3 muted = lerp(scene.rgb, float3(luma, luma, luma), 0.82);
     return float4(lerp(muted, scene.rgb, keepColor), scene.a);
 }
@@ -297,8 +308,8 @@ technique OB_ColorBeacon
 ```
 
 **Checked:** Include expansion, entry-point references, and scalar math for the
-first three examples. Color Beacon was checked for hue selection and weighted
-brightness in scalar arithmetic. ReShade FX compilation and in-game visuals
+first three examples. Color Beacon was checked for circular hue distance, hue
+selection, and weighted brightness in scalar arithmetic. ReShade FX compilation and in-game visuals
 remain unverified. These snippets are not counted in the generated inventory.
 
 ## Diagnostics and failure behavior
