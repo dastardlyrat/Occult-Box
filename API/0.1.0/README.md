@@ -116,13 +116,15 @@ the consumer to the current implementation layout.
 
 ## How to: example shaders
 
-These are teaching prototypes. Each example has one full-screen pass and one
-adjustable control. Copy each block into a separate `.fx` file with the filename
-shown. Put the files in [`black_wand/effects/`](../../black_wand/effects/),
-keeping the adjacent `black_wand/header/` directory intact. The first two examples
-only need the `ReShade.fxh` supplied by your ReShade installation. The last two
-also use the existing [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh).
-Reload effects, check the compiler log, and enable one `OB_` technique at a time.
+These are research prototypes. Copy each block into a separate `.fx` file with
+the filename shown. Examples 1–4 each use one full-screen pass. Put them in
+[`black_wand/effects/`](../../black_wand/effects/), keeping the adjacent
+`black_wand/header/` directory intact. Examples 1 and 2 only need the
+`ReShade.fxh` supplied by your ReShade installation. Examples 3 and 4 also use
+the existing [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh).
+[Prism Wake](#5-prism-wake-ob_prismwakefx) uses both projects' APIs and has a
+different install path. Reload effects, check the compiler log, and enable
+one `OB_` technique at a time.
 
 ### 1. Grayscale slider: `OB_01_Grayscale.fx`
 
@@ -307,10 +309,263 @@ technique OB_ColorBeacon
 }
 ```
 
-**Checked:** Include expansion, entry-point references, and scalar math for the
-first three examples. Color Beacon was checked for circular hue distance, hue
-selection, and weighted brightness in scalar arithmetic. ReShade FX compilation and in-game visuals
-remain unverified. These snippets are not counted in the generated inventory.
+**Checks for examples 1–4:** Include expansion, entry-point references, and
+scalar math for the first three; circular hue distance, hue selection, and
+weighted brightness for Color Beacon. Examples 1–4 have not been compiled in
+ReShade or visually tested.
+
+### 5. Prism Wake: `OB_PrismWake.fx`
+
+Prism Wake is a four-pass experiment in hue-selective screen-space bounce.
+It can carry amber from a visible sign onto a nearby wall while leaving blue
+donors out of the bounce. Hue filtering happens before the two ray providers'
+colors mix.
+
+**Install.** Follow the [Lunar-Flower Twin Lanterns API 0.1.0 setup](https://github.com/alia-june/Lunar-Flower/blob/2eb2d535727cb522f9cef7c4a307b9140fe199b4/Twin-Lanterns/API/0.1.0/README.md#install-and-include)
+to install its shared include package. In the same ReShade shader tree,
+keep the Occult Box [LoopSafe header](../../black_wand/header/MIXSR_API_LoopSafe.fxh)
+in `Shaders/black_wand/header/`. Save the code below as
+`Shaders/camera_obscura/effects/OB_PrismWake.fx`, next to Twin Lanterns'
+`camera_obscura/api/` and `camera_obscura/header/` directories. Enable
+`OB_PrismWake` with other indirect-light effects off. The prototype expects
+an SDR input and a usable depth buffer.
+
+**Try it.** Use **Source / Final** in a stationary scene with a warm sign near
+a neutral wall. Start in **All donor hues**, then switch to **Selected hue**
+with the amber swatch. **Added Light** shows the contribution alone;
+**Accepted Evidence** helps diagnose missing donor support. Keep the default
+two-direction budget for the first test.
+
+| Library | What it does in this example |
+| --- | --- |
+| Occult Box | `MIXSR_FloatModNoWarn` wraps hue differences and compass headings; `MIXSR_IntModNoWarn` wraps direction indices; `MIXSR_SafePowNonNegative` shapes donor intensity; `MIXSR_Float3ModNoWarn` drives the evidence colors. |
+| Lunar-Flower | Twin Lanterns builds per-provider transport evidence, reconstructs it across and down using surface agreement, then bounds the light added per channel. |
+
+<details>
+<summary>Show the complete Prism Wake shader</summary>
+
+```hlsl
+// Prism Wake: hue-selective screen-space bounce, research prototype.
+#include "ReShade.fxh"
+#include "../api/CAMERA_OBSCURA_API_TwinLanternComposite.fxh"
+#include "../../black_wand/header/MIXSR_API_LoopSafe.fxh"
+
+uniform int PW_View <
+    ui_type = "combo"; ui_label = "View";
+    ui_items = "Final\0Source / Final\0Added Light\0Accepted Evidence\0Reconstruction\0Limit Check\0";
+> = 0;
+uniform int PW_Mode <
+    ui_type = "combo"; ui_label = "Donor palette";
+    ui_items = "All donor hues\0Selected hue\0";
+> = 0;
+uniform float3 PW_Key < ui_type = "color"; ui_label = "Selected donor hue"; > = float3(1.0, 0.38, 0.07);
+uniform float PW_Width < ui_type = "slider"; ui_label = "Hue cone (degrees)";
+    ui_min = 8.0; ui_max = 100.0; ui_step = 1.0; > = 40.0;
+uniform float PW_Response < ui_type = "slider"; ui_label = "Donor brightness curve";
+    ui_min = 0.25; ui_max = 3.0; ui_step = 0.05; > = 0.7;
+uniform float PW_Heading < ui_type = "slider"; ui_label = "Compass heading (45-degree steps)";
+    ui_min = 0.0; ui_max = 360.0; ui_step = 45.0; > = 0.0;
+uniform int PW_Directions < ui_type = "combo"; ui_label = "Direction budget";
+    ui_items = "Two opposite directions\0Four compass directions\0";
+> = 0;
+uniform float PW_Distance < ui_type = "slider"; ui_label = "Ray reach (pixels)";
+    ui_min = 4.0; ui_max = 24.0; ui_step = 1.0; > = 18.0;
+uniform float PW_Strength < ui_type = "slider"; ui_label = "Bounce strength";
+    ui_min = 0.0; ui_max = 4.0; ui_step = 0.02; > = 1.4;
+uniform float PW_Limit < ui_type = "slider"; ui_label = "Maximum added light per channel";
+    ui_min = 0.0; ui_max = 0.35; ui_step = 0.005; > = 0.18;
+
+texture2D PW_RawTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA16F; };
+texture2D PW_HorizontalTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA16F; };
+texture2D PW_VerticalTex { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = RGBA16F; };
+sampler2D PW_Raw {
+    Texture = PW_RawTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT;
+    AddressU = CLAMP; AddressV = CLAMP;
+};
+sampler2D PW_Horizontal {
+    Texture = PW_HorizontalTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT;
+    AddressU = CLAMP; AddressV = CLAMP;
+};
+sampler2D PW_Vertical {
+    Texture = PW_VerticalTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT;
+    AddressU = CLAMP; AddressV = CLAMP;
+};
+
+float PW_Hue(float3 c)
+{
+    return degrees(atan2(1.7320508 * (c.g - c.b), 2.0 * c.r - c.g - c.b));
+}
+
+float PW_AcceptHue(float3 donor, float3 key)
+{
+    if (PW_Mode != 1)
+        return 1.0;
+    float keyChroma = max(key.r, max(key.g, key.b)) - min(key.r, min(key.g, key.b));
+    if (keyChroma < 0.02)
+        return 1.0; // A neutral swatch has no hue to isolate.
+    float donorChroma = max(donor.r, max(donor.g, donor.b)) - min(donor.r, min(donor.g, donor.b));
+    if (donorChroma <= 0.025)
+        return 0.0;
+    float delta = PW_Hue(donor) - PW_Hue(key);
+    float distance = abs(MIXSR_FloatModNoWarn(delta + 180.0, 360.0) - 180.0);
+    float width = clamp(PW_Width, 8.0, 100.0);
+    return (1.0 - smoothstep(width * 0.5, width, distance)) * smoothstep(0.025, 0.13, donorChroma);
+}
+
+void PW_AddProvider(float3 donor, float admittedWeight, float rayEvidence,
+                    inout float3 colorSum, inout float evidenceSum)
+{
+    if (admittedWeight <= 0.0 || rayEvidence <= 0.0)
+        return;
+    donor = saturate(donor);
+    float weight = saturate(admittedWeight) * saturate(rayEvidence) * PW_AcceptHue(donor, saturate(PW_Key));
+    float peak = max(donor.r, max(donor.g, donor.b));
+    float power = MIXSR_SafePowNonNegative(peak, clamp(PW_Response, 0.25, 3.0));
+    float gain = peak > 0.0001 ? power / peak : 0.0;
+    colorSum += donor * gain * weight;
+    evidenceSum += weight;
+}
+
+float4 PW_TransportPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    if (PW_Strength <= 0.0 && PW_View <= 1)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    CAMERA_OBSCURA_SurfaceGuide receiver = CAMERA_OBSCURA_API_BuildTL08Guide(uv);
+    if (receiver.valid <= 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    int heading = (int)floor(MIXSR_FloatModNoWarn(PW_Heading + 22.5, 360.0) / 45.0);
+    int count = PW_Directions == 1 ? 4 : 2;
+    int stride = PW_Directions == 1 ? 2 : 4;
+    float3 colorSum = float3(0.0, 0.0, 0.0);
+    float evidenceSum = 0.0;
+    [loop]
+    for (int i = 0; i < count; ++i)
+    {
+        int index = MIXSR_IntModNoWarn(heading + i * stride, 8);
+        CAMERA_OBSCURA_API_TwinLanternTransportEvidence t =
+            CAMERA_OBSCURA_API_BuildTwinLanternTransportEvidence(
+                uv, float(index), CAMERA_OBSCURA_API_TL45_INPUT_LIVE,
+                CAMERA_OBSCURA_API_TL07_MODE_COMPLEMENTARY,
+                clamp(PW_Distance, 4.0, 24.0), 0.16, 0.0005, 0.0035);
+        PW_AddProvider(t.dda_donor_rgb, t.dda_normalized_weight, t.evidence_strength, colorSum, evidenceSum);
+        PW_AddProvider(t.march_donor_rgb, t.march_normalized_weight, t.evidence_strength, colorSum, evidenceSum);
+    }
+    if (evidenceSum <= 0.000001)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(saturate(colorSum / evidenceSum), saturate(evidenceSum / float(count)));
+}
+
+bool PW_OnScreen(float2 uv)
+{
+    return uv.x >= 0.0 && uv.y >= 0.0 && uv.x < 1.0 && uv.y < 1.0;
+}
+
+float4 PW_ResolveAxis(float2 uv, float2 offset, sampler2D field)
+{
+    float4 mid = tex2Dlod(field, float4(uv, 0.0, 0.0));
+    CAMERA_OBSCURA_SurfaceGuide center = CAMERA_OBSCURA_API_BuildTL08Guide(uv);
+    if (center.valid <= 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float2 minusUV = uv - offset;
+    float2 plusUV = uv + offset;
+    float4 minusValue = float4(0.0, 0.0, 0.0, 0.0);
+    float4 plusValue = float4(0.0, 0.0, 0.0, 0.0);
+    CAMERA_OBSCURA_SurfaceGuide minusGuide = CAMERA_OBSCURA_API_DefaultTL08Guide();
+    CAMERA_OBSCURA_SurfaceGuide plusGuide = CAMERA_OBSCURA_API_DefaultTL08Guide();
+    float minusAvailable = 0.0;
+    float plusAvailable = 0.0;
+    if (PW_OnScreen(minusUV))
+    {
+        minusAvailable = 1.0;
+        minusValue = tex2Dlod(field, float4(minusUV, 0.0, 0.0));
+        minusGuide = CAMERA_OBSCURA_API_BuildTL08Guide(minusUV);
+    }
+    if (PW_OnScreen(plusUV))
+    {
+        plusAvailable = 1.0;
+        plusValue = tex2Dlod(field, float4(plusUV, 0.0, 0.0));
+        plusGuide = CAMERA_OBSCURA_API_BuildTL08Guide(plusUV);
+    }
+    CAMERA_OBSCURA_API_TL08ResolveEvidence r = CAMERA_OBSCURA_API_ResolveTL08Axis(
+        minusValue, mid, plusValue, minusGuide, center, plusGuide,
+        minusAvailable, plusAvailable, 0.005, 0.80, 1.0);
+    return float4(r.resolved_rgb, r.trusted_weight);
+}
+
+float4 PW_HorizontalPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    if (PW_Strength <= 0.0 && PW_View <= 1)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return PW_ResolveAxis(uv, float2(BUFFER_RCP_WIDTH, 0.0), PW_Raw);
+}
+float4 PW_VerticalPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    if (PW_Strength <= 0.0 && PW_View <= 1)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return PW_ResolveAxis(uv, float2(0.0, BUFFER_RCP_HEIGHT), PW_Horizontal);
+}
+
+float3 PW_EvidenceColor(float evidence)
+{
+    // Periodic false-color ramp: low evidence blue, high evidence warm.
+    float e = saturate(evidence);
+    float phase = (1.0 - e) * 0.67;
+    float3 offsets = float3(0.0, 2.0 / 3.0, 1.0 / 3.0);
+    float3 period = float3(1.0, 1.0, 1.0);
+    float3 wrap = MIXSR_Float3ModNoWarn(offsets + phase, period);
+    return lerp(float3(0.03, 0.03, 0.03), saturate(abs(wrap * 6.0 - 3.0) - 1.0), smoothstep(0.0, 0.3, e));
+}
+
+float4 PW_CompositePS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    float4 source = tex2Dlod(ReShade::BackBuffer, float4(uv, 0.0, 0.0));
+    if (PW_Strength <= 0.0 && PW_View <= 1)
+        return source;
+    float4 field = tex2Dlod(PW_Vertical, float4(uv, 0.0, 0.0));
+    CAMERA_OBSCURA_SurfaceGuide guide = CAMERA_OBSCURA_API_BuildTL08Guide(uv);
+    CAMERA_OBSCURA_API_TL09CompositeEvidence c = CAMERA_OBSCURA_API_BuildTL09Composite(
+        source.rgb, field.rgb, field.a, guide.valid, 1.0,
+        clamp(PW_Strength, 0.0, 4.0), clamp(PW_Limit, 0.0, 0.35));
+    if (PW_View == 2)
+        return float4(saturate(c.bounded_contribution_rgb * 5.0), source.a);
+    if (PW_View == 3)
+        return float4(PW_EvidenceColor(tex2Dlod(PW_Raw, float4(uv, 0.0, 0.0)).a), source.a);
+    if (PW_View == 4)
+    {
+        float raw = tex2Dlod(PW_Raw, float4(uv, 0.0, 0.0)).a;
+        return float4(raw, field.a, guide.valid * 0.25, source.a);
+    }
+    if (PW_View == 5)
+    {
+        if (guide.valid <= 0.0)
+            return float4(0.11, 0.13, 0.22, source.a);
+        if (c.bounds_valid <= 0.0)
+            return float4(1.0, 0.06, 0.04, source.a);
+        return float4(0.12, 0.30 + 0.60 * c.application, 0.20, source.a);
+    }
+    if ((PW_View == 1 && uv.x < 0.5) || c.application <= 0.0)
+        return source;
+    return float4(c.final_rgb, source.a);
+}
+
+technique OB_PrismWake
+{
+    pass Transport { VertexShader = PostProcessVS; PixelShader = PW_TransportPS; RenderTarget = PW_RawTex; }
+    pass ResolveAcross { VertexShader = PostProcessVS; PixelShader = PW_HorizontalPS; RenderTarget = PW_HorizontalTex; }
+    pass ResolveDown { VertexShader = PostProcessVS; PixelShader = PW_VerticalPS; RenderTarget = PW_VerticalTex; }
+    pass Composite { VertexShader = PostProcessVS; PixelShader = PW_CompositePS; }
+}
+```
+
+</details>
+
+**Checked:** The ReShade FX compiler front end accepted all four passes and
+emitted HLSL using the two pinned include sets. Scalar checks covered hue
+wraparound, direction schedules, donor isolation, and light bounds. Graphics
+backend compilation, in-game visuals, and frame time are untested. Start at
+1080p; the prototype uses three full-resolution RGBA16F targets. It cannot
+see hidden or off-screen geometry. This is a consumer example, not an
+addition to the generated effect inventory.
 
 ## Diagnostics and failure behavior
 
