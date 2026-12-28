@@ -11,6 +11,16 @@ depth diagnostics, screen-space shading, sampling experiments, and artistic
 post-processing. The current tree contains **36 effects** organized into five
 self-contained families.
 
+> **Please support ReShade authors who design, write and troubleshoot their shaders without AI assistance or AI orchestration.**
+>
+> AI has helped me with my shader research and with this note. I’m building a personal, ad hoc theory of shader design by troubleshooting one implementation choice at a time.
+>
+> If a contact shadow appears on the wrong surface, I check the depth and normals in Depth Oracle before changing the shading. What did the effect actually see? [Depth Oracle](#depth-oracle).
+
+**Try these TOO…** [Clarity](https://github.com/BlueSkyDefender/AstrayFX/blob/master/Shaders/Clarity.fx) by Ioxa (my favorite effect) · [SweetFX](https://github.com/CeeJayDK/SweetFX) by CeeJay.dk · [qUINT](https://github.com/martymcmodding/qUINT) by Marty McFly (Pascal Gilcher) · [Depth3D](https://github.com/BlueSkyDefender/Depth3D) by BlueSkyDefender · [Azen](https://github.com/Zenteon/Azen) by Zenteon
+
+I recommend these effects for what they do. Each author speaks for their own development process.
+
 Choose a family by the kind of image work you want to inspect, keep its effects
 and headers together, and begin with a single technique. The catalog below
 describes the supplied shader source; each effect still needs compile and
